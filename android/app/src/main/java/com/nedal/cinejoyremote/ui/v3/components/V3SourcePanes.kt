@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.nedal.cinejoyremote.presentation.SpeedTest
+import com.nedal.cinejoyremote.ui.countOf
 import com.nedal.cinejoyremote.ui.v3.V3Radius
 import com.nedal.cinejoyremote.ui.v3.V3Space
 import com.nedal.cinejoyremote.ui.v3.V3Type
@@ -201,7 +202,7 @@ private fun V3CinejoyPane(
     val server = data.str("server") ?: "nebula.bright67.online"
     if (streamError != null) {
         Text(
-            "Link unavailable ($streamError). Try Refresh, or use Movy/AKWAM for this item.",
+            "No link from Cinejoy ($streamError). Check again, or use another source.",
             style = V3Type.body14,
             color = c.error,
         )
@@ -224,7 +225,7 @@ private fun V3CinejoyPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "Server: $server · ${if (variants.isEmpty()) "single stream" else "${variants.size} quality variant(s)"}",
+                "Server: $server · ${if (variants.isEmpty()) "single stream" else countOf(variants.size, "quality", "qualities")}",
                 style = V3Type.caption,
                 color = c.textTertiary,
                 modifier = Modifier.weight(1f),
@@ -272,7 +273,7 @@ private fun V3MovyPane(
     val c = v3
     val servers = data.arr("servers")
     if (servers.isEmpty()) {
-        Text("No movy servers found for this item.", style = V3Type.body14, color = c.textSecondary)
+        Text("No Movy servers found for this item.", style = V3Type.body14, color = c.textSecondary)
         return
     }
     val usable = servers.filter { it.bool("ok") == true && it.arr("sources").isNotEmpty() }
@@ -289,7 +290,7 @@ private fun V3MovyPane(
 
     Column(verticalArrangement = Arrangement.spacedBy(V3Space.sm)) {
         if (data.bool("rateLimited") == true) {
-            Text("Movy rate-limited some servers — wait a moment and Refresh.", style = V3Type.caption, color = c.warning)
+            Text("Some Movy servers are busy. Wait a moment, then check again.", style = V3Type.caption, color = c.warning)
         }
 
         // The server list scrolls inside a capped-height box so the quality
@@ -314,6 +315,7 @@ private fun V3MovyPane(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     RadioButton(selected = selectedServer == key, onClick = null, enabled = ok)
+                    Spacer(Modifier.width(V3Space.md))
                     Column(Modifier.weight(1f)) {
                         Text(key, style = V3Type.itemTitle, color = c.text)
                         if (!ok) {
@@ -420,6 +422,7 @@ private fun V3Movies7Pane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = selectedIndex == i, onClick = null)
+                Spacer(Modifier.width(V3Space.md))
                 Column(Modifier.weight(1f)) {
                     Text(label, style = V3Type.itemTitle, color = c.text)
                     Text(
@@ -513,6 +516,7 @@ private fun V3AtlanticPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = selectedIndex == i, onClick = null)
+                Spacer(Modifier.width(V3Space.md))
                 Column(Modifier.weight(1f)) {
                     Text(label, style = V3Type.itemTitle, color = c.text)
                     Text(
@@ -565,7 +569,7 @@ private fun V3AkwamPane(
     val c = v3
     val entries = data.arr("entries")
     if (entries.isEmpty()) {
-        Text("No AKWAM qualities found for this item.", style = V3Type.body14, color = c.textSecondary)
+        Text("No Akwam qualities found for this item.", style = V3Type.body14, color = c.textSecondary)
         return
     }
     var selectedIndex by remember(stateKey) { mutableIntStateOf(0) }
@@ -584,6 +588,7 @@ private fun V3AkwamPane(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = selectedIndex == i, onClick = null)
+                Spacer(Modifier.width(V3Space.md))
                 Column(Modifier.weight(1f)) {
                     Text(label, style = V3Type.itemTitle, color = c.text)
                     Text(

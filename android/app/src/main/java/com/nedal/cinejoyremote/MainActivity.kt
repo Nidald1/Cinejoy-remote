@@ -9,8 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
 import androidx.core.view.WindowCompat
 import com.nedal.cinejoyremote.share.SharedLinkInbox
-import com.nedal.cinejoyremote.ui.DetailStyleController
-import com.nedal.cinejoyremote.ui.LibraryStyleController
 import com.nedal.cinejoyremote.ui.theme.CinejoyTheme
 import com.nedal.cinejoyremote.ui.v3.V3App
 import com.nedal.cinejoyremote.ui.v3.V3Theme
@@ -27,8 +25,6 @@ class MainActivity : ComponentActivity() {
         // the way up under the status bar on scroll (hide-on-scroll).
         enableEdgeToEdge()
         ThemeController.load(applicationContext)
-        DetailStyleController.load(applicationContext)
-        LibraryStyleController.load(applicationContext)
         // A relay-enabled device resumes relaying on its own after an app
         // update or process death — the user should never have to reopen the
         // app to keep their home device able to wake the PC.

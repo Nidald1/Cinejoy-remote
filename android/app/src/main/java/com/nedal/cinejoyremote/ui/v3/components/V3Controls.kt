@@ -2,17 +2,19 @@ package com.nedal.cinejoyremote.ui.v3.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,7 +33,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nedal.cinejoyremote.ui.v3.V3Radius
 import com.nedal.cinejoyremote.ui.v3.V3Space
 import com.nedal.cinejoyremote.ui.v3.V3Type
 import com.nedal.cinejoyremote.ui.v3.v3
@@ -135,29 +145,39 @@ fun V3Sheet(
     }
 }
 
-/** One tappable row inside a [V3Sheet]. */
+/** One tappable row inside a [V3Sheet]: optional icon, optional second line. */
 @Composable
 fun SheetRow(
     label: String,
     onClick: () -> Unit,
     selected: Boolean = false,
     danger: Boolean = false,
+    icon: ImageVector? = null,
+    note: String? = null,
 ) {
     val c = v3
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(V3Radius.sm))
             .clickable(onClick = onClick)
-            .padding(vertical = 13.dp, horizontal = 8.dp),
+            .heightIn(min = 48.dp)
+            .padding(vertical = V3Space.sm, horizontal = V3Space.sm),
     ) {
-        Text(
-            label,
-            style = V3Type.body14,
-            color = if (danger) c.error else c.text,
-            modifier = Modifier.weight(1f),
-        )
+        if (icon != null) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (danger) c.error else c.textSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(V3Space.md))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(label, style = V3Type.body14, color = if (danger) c.error else c.text)
+            if (note != null) Text(note, style = V3Type.caption12, color = c.textTertiary)
+        }
         if (selected) {
             Icon(
                 Icons.Rounded.Check,
@@ -167,6 +187,86 @@ fun SheetRow(
             )
         }
     }
+}
+
+/** Thin rounded progress line; Material's own draws a gap and a stop dot. */
+@Composable
+fun V3ProgressBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    color: Color = v3.accent,
+    track: Color = v3.divider,
+    thickness: Dp = 4.dp,
+) {
+    val value = fraction.coerceIn(0f, 1f)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(thickness)
+            .clip(RoundedCornerShape(V3Radius.pill))
+            .background(track)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f) },
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(value)
+                .clip(RoundedCornerShape(V3Radius.pill))
+                .background(color),
+        )
+    }
+}
+
+/** Equal-width choice strip for two to four options that exclude each other. */
+@Composable
+fun <T> V3Segmented(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = v3
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(V3Radius.sm))
+            .background(c.raised)
+            .padding(3.dp),
+    ) {
+        for ((value, label) in options) {
+            val active = value == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(SEGMENT_RADIUS))
+                    .background(if (active) c.accent else Color.Transparent)
+                    .selectable(selected = active, role = Role.Tab) { onSelect(value) }
+                    .heightIn(min = 38.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    style = V3Type.caption12,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (active) c.onAccent else c.textSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private val SEGMENT_RADIUS = 9.dp
+
+/**
+ * Lets one row of a padded list run to both screen edges, so a carousel is not
+ * cut off at the gutter. The row adds the gutter back as its content padding.
+ */
+fun Modifier.fullBleed(gutter: Dp = V3Space.gutter): Modifier = layout { measurable, constraints ->
+    val extra = gutter.roundToPx()
+    val width = constraints.maxWidth + extra * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra, 0) }
 }
 
 /** 24dp glyph in a 48dp touch target — top-bar and card actions. */
@@ -193,32 +293,6 @@ fun V3IconAction(
             modifier = Modifier.size(22.dp),
         )
     }
-}
-
-/** Small tinted icon chip used inside cards (28dp glyph, 48dp target). */
-@Composable
-fun V3CardIconAction(
-    icon: ImageVector,
-    desc: String,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        Modifier
-            .size(40.dp)
-            .clip(CircleShape)
-            .background(tint.copy(alpha = 0.12f))
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(20.dp))
-    }
-}
-
-/** Section label used above grouped rows (caption, tertiary). */
-@Composable
-fun V3SectionLabel(label: String, modifier: Modifier = Modifier) {
-    Text(label, style = V3Type.caption, color = v3.textTertiary, modifier = modifier)
 }
 
 /** Hairline divider pulled to full gutter width. */

@@ -21,25 +21,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,12 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nedal.cinejoyremote.domain.StorageEpisode
 import com.nedal.cinejoyremote.domain.StorageFileEntry
-import com.nedal.cinejoyremote.domain.StorageLargeFile
 import com.nedal.cinejoyremote.domain.StorageMovie
 import com.nedal.cinejoyremote.domain.StorageSeason
 import com.nedal.cinejoyremote.domain.StorageShow
@@ -68,6 +57,8 @@ import com.nedal.cinejoyremote.domain.StorageSnapshot
 import com.nedal.cinejoyremote.domain.StorageSuggestion
 import com.nedal.cinejoyremote.presentation.StorageUiState
 import com.nedal.cinejoyremote.presentation.StorageViewModel
+import com.nedal.cinejoyremote.ui.countOf
+import com.nedal.cinejoyremote.ui.formatBytes
 import com.nedal.cinejoyremote.ui.v3.components.V3Pill
 
 /**
@@ -185,7 +176,7 @@ private fun StorageContent(
                     show.seasons.forEach { season ->
                         add(BrowseRow.Season(season))
                         if (expanded.contains("season:${season.path}")) {
-                            season.episodes.forEach { add(BrowseRow.Episode(it)) }
+                            season.episodes.forEach { add(BrowseRow.Episode(it, season.path)) }
                         }
                     }
                 }
@@ -247,7 +238,7 @@ private fun StorageContent(
                             color = v3.text,
                         )
                         Text(
-                            "Tap a suggestion to review its files and choose what to delete.",
+                            "Nothing is deleted until you review the files.",
                             style = V3Type.caption,
                             color = v3.textTertiary,
                             modifier = Modifier.padding(top = 2.dp),
@@ -323,7 +314,7 @@ private fun StorageContent(
                                 onCheck = { toggle(row.season.deletePaths) },
                             )
 
-                            is BrowseRow.Episode -> EpisodeRow(
+                            is BrowseRow.Episode -> StorageEpisodeRow(
                                 episode = row.episode,
                                 checked = row.episode.deletePaths.isNotEmpty()
                                     && row.episode.deletePaths.all { selected.contains(it) },
@@ -349,13 +340,11 @@ private fun StorageContent(
                         }
                     }
                     items(snap.largeFiles, key = { it.path }) { file ->
-                        Box(Modifier.padding(horizontal = V3Space.gutter)) {
-                            LargeFileRow(
-                                file = file,
-                                checked = selected.contains(file.path),
-                                onCheck = { toggle(listOf(file.path)) },
-                            )
-                        }
+                        LargeFileRow(
+                            file = file,
+                            checked = selected.contains(file.path),
+                            onCheck = { toggle(listOf(file.path)) },
+                        )
                     }
                 }
 
@@ -372,7 +361,7 @@ private fun StorageContent(
                                 InfoCard(
                                     "Nothing watched yet",
                                     if (!snap.jellyfin.configured) {
-                                        "Connect Jellyfin on the PC's Remote tab and CineJoy will know exactly what you finished."
+                                        "Connect Jellyfin in the PC app, on its Phone & Jellyfin page, and CineJoy will know exactly what you finished."
                                     } else {
                                         "Finish something in Jellyfin and it will show up here, ready to delete."
                                     },
@@ -405,7 +394,7 @@ private fun StorageContent(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text("${selected.size} selected", style = V3Type.itemTitle, color = v3.text)
-                        Text(fmtBytes(selectedBytes), style = V3Type.caption, color = v3.textTertiary)
+                        Text(formatBytes(selectedBytes), style = V3Type.caption, color = v3.textTertiary)
                     }
                     TextButton(onClick = { selected = emptySet() }) {
                         Text("Clear", style = V3Type.chip, color = v3.textSecondary)
@@ -432,7 +421,7 @@ private fun StorageContent(
             title = { Text("Move to the Recycle Bin?") },
             text = {
                 Text(
-                    "${paths.size} item(s) · ${fmtBytes(bytes)}\n\n" +
+                    "${countOf(paths.size, "item")} · ${formatBytes(bytes)}\n\n" +
                         "The PC moves them to the Windows Recycle Bin, so you can restore them. " +
                         "Jellyfin will drop them from its library.",
                     style = V3Type.body,
@@ -480,7 +469,7 @@ private fun StorageOverview(snap: StorageSnapshot, refreshing: Boolean, onRefres
             Column(Modifier.weight(1f)) {
                 Text("Disk space", style = V3Type.caption, color = c.textTertiary)
                 Text(
-                    if (volume != null) "${fmtBytes(free)} free of ${fmtBytes(total)}" else "Library ${fmtBytes(snap.totals.bytes)}",
+                    if (volume != null) "${formatBytes(free)} free of ${formatBytes(total)}" else "Library ${formatBytes(snap.totals.bytes)}",
                     style = V3Type.sectionTitle,
                     color = c.text,
                 )
@@ -533,7 +522,7 @@ private fun StorageOverview(snap: StorageSnapshot, refreshing: Boolean, onRefres
                 when {
                     snap.jellyfin.connected -> "Jellyfin connected${snap.jellyfin.server.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""}"
                     snap.jellyfin.configured -> "Jellyfin: ${snap.jellyfin.error ?: "not reachable"}"
-                    else -> "Jellyfin not connected — watched cleanup is off"
+                    else -> "Jellyfin is not connected, so watched cleanup is off"
                 },
                 style = V3Type.caption,
                 color = c.textTertiary,
@@ -550,7 +539,7 @@ private fun Legend(label: String, bytes: Long, color: androidx.compose.ui.graphi
             Spacer(Modifier.width(5.dp))
             Text(label, style = V3Type.caption, color = v3.textTertiary, maxLines = 1)
         }
-        Text(fmtBytes(bytes), style = V3Type.caption12, color = v3.text, maxLines = 1)
+        Text(formatBytes(bytes), style = V3Type.caption12, color = v3.text, maxLines = 1)
     }
 }
 
@@ -564,7 +553,7 @@ private fun SuggestionCard(suggestion: StorageSuggestion, onOpen: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(V3Radius.card))
-            .background(c.surface)
+            .background(c.raised)
             .clickable(enabled = canDelete, onClick = onOpen)
             .padding(V3Space.md),
         verticalAlignment = Alignment.CenterVertically,
@@ -586,190 +575,12 @@ private fun SuggestionCard(suggestion: StorageSuggestion, onOpen: () -> Unit) {
             Text(suggestion.title, style = V3Type.itemTitle, color = c.text)
             Text(suggestion.subtitle, style = V3Type.caption, color = c.textTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (suggestion.bytes > 0) {
-                Text(fmtBytes(suggestion.bytes), style = V3Type.caption12, color = c.activeText)
+                Text(formatBytes(suggestion.bytes), style = V3Type.caption12, color = c.activeText)
             }
         }
         if (canDelete) {
-            TextButton(onClick = onOpen) { Text("Delete", style = V3Type.chip, color = c.error) }
+            Text("Review", style = V3Type.chip, color = c.activeText)
         }
-    }
-}
-
-@Composable
-private fun MovieRow(
-    movie: StorageMovie,
-    expanded: Boolean,
-    onExpand: () -> Unit,
-    checked: Boolean,
-    onCheck: () -> Unit,
-) {
-    val c = v3
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = V3Space.gutter)
-            .clip(RoundedCornerShape(V3Radius.sm))
-            .clickable(onClick = onExpand)
-            .padding(vertical = V3Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked, onCheckedChange = { onCheck() }, colors = checkboxColors())
-        Icon(Icons.Rounded.Movie, null, tint = c.textTertiary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(V3Space.sm))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(movie.title, style = V3Type.body14, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (movie.watched) {
-                    Spacer(Modifier.width(V3Space.xs))
-                    WatchedChip()
-                }
-            }
-            Text("${movie.files.size} file(s) · ${fmtBytes(movie.bytes)}", style = V3Type.caption, color = c.textTertiary)
-            JfProgress(movie.watched, movie.positionSeconds, movie.runtimeSeconds)
-        }
-        Icon(
-            if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-            "Files",
-            tint = c.textTertiary,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun ShowRow(show: StorageShow, expanded: Boolean, onExpand: () -> Unit) {
-    val c = v3
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = V3Space.gutter)
-            .clip(RoundedCornerShape(V3Radius.sm))
-            .clickable(onClick = onExpand)
-            .padding(vertical = V3Space.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Tv, null, tint = c.activeText, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(V3Space.sm))
-        Column(Modifier.weight(1f)) {
-            Text(show.title, style = V3Type.body14, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${show.seasons.size} season(s) · ${fmtBytes(show.bytes)}", style = V3Type.caption, color = c.textTertiary)
-        }
-        Icon(
-            if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-            "Seasons",
-            tint = c.textTertiary,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun SeasonRow(
-    season: StorageSeason,
-    expanded: Boolean,
-    onExpand: () -> Unit,
-    checked: Boolean,
-    onCheck: () -> Unit,
-) {
-    val c = v3
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = V3Space.gutter + 26.dp, end = V3Space.gutter)
-            .clip(RoundedCornerShape(V3Radius.sm))
-            .clickable(onClick = onExpand)
-            .padding(vertical = V3Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked, onCheckedChange = { onCheck() }, colors = checkboxColors())
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (season.season > 0) "Season ${season.season}" else "Specials", style = V3Type.caption12, color = c.textSecondary)
-                if (season.watched) {
-                    Spacer(Modifier.width(V3Space.xs))
-                    WatchedChip()
-                }
-            }
-            Text("${season.episodes.size} episode(s) · ${fmtBytes(season.bytes)}", style = V3Type.caption, color = c.textTertiary)
-        }
-        Icon(
-            if (expanded) Icons.Rounded.ExpandMore else Icons.Rounded.ChevronRight,
-            "Episodes",
-            tint = c.textTertiary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
-private fun EpisodeRow(episode: StorageEpisode, checked: Boolean, onCheck: () -> Unit) {
-    val c = v3
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = V3Space.gutter + 52.dp, end = V3Space.gutter)
-            .padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked, onCheckedChange = { onCheck() }, colors = checkboxColors())
-        Column(Modifier.weight(1f)) {
-            Text(
-                "S%02dE%02d · %s".format(episode.season, episode.episode, episode.name.ifBlank { "Episode ${episode.episode}" }),
-                style = V3Type.caption12,
-                color = c.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(fmtBytes(episode.bytes), style = V3Type.caption, color = c.textTertiary)
-                if (episode.watched) {
-                    Spacer(Modifier.width(V3Space.sm))
-                    WatchedChip()
-                }
-                if (episode.positionSeconds > 0 && !episode.watched) {
-                    Spacer(Modifier.width(V3Space.sm))
-                    Text(fmtLeft(episode.runtimeSeconds - episode.positionSeconds), style = V3Type.caption, color = c.activeText)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileRow(file: StorageFileEntry, depth: Int, checked: Boolean, onCheck: () -> Unit) {
-    val c = v3
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = V3Space.gutter + 40.dp + (depth * 14).dp, end = V3Space.gutter)
-            .padding(vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked, onCheckedChange = { onCheck() }, colors = checkboxColors())
-        Icon(Icons.Rounded.InsertDriveFile, null, tint = c.textTertiary, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(V3Space.xs))
-        Text(file.name, style = V3Type.caption, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Text(fmtBytes(file.size), style = V3Type.caption, color = c.textTertiary)
-    }
-}
-
-@Composable
-private fun LargeFileRow(file: StorageLargeFile, checked: Boolean, onCheck: () -> Unit) {
-    val c = v3
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(V3Radius.sm))
-            .clickable { onCheck() }
-            .padding(vertical = V3Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked, onCheckedChange = { onCheck() }, colors = checkboxColors())
-        Column(Modifier.weight(1f)) {
-            Text(file.name, style = V3Type.caption12, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(file.parent, style = V3Type.caption, color = c.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Text(fmtBytes(file.size), style = V3Type.caption12, color = c.textSecondary)
     }
 }
 
@@ -802,70 +613,13 @@ private fun JellyfinCard(snap: StorageSnapshot) {
                 jf.connected && jf.user.isNotBlank() -> "Watched state for ${jf.user}. Deleting sends files to the Recycle Bin."
                 jf.connected -> "Watched state is live. Deleting sends files to the Recycle Bin."
                 jf.configured -> "Configured but unreachable: ${jf.error ?: "check the PC's Jellyfin settings"}"
-                else -> "Connect Jellyfin on the PC's Remote tab to unlock watched cleanup and live progress."
+                else -> "Connect Jellyfin in the PC app, on its Phone & Jellyfin page, to unlock watched cleanup and live progress."
             },
             style = V3Type.caption,
             color = c.textTertiary,
         )
     }
 }
-
-@Composable
-internal fun InfoCard(title: String, body: String, tint: androidx.compose.ui.graphics.Color) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(V3Radius.card))
-            .background(v3.surface)
-            .padding(V3Space.md),
-        verticalArrangement = Arrangement.spacedBy(V3Space.xs),
-    ) {
-        Text(title, style = V3Type.itemTitle, color = v3.text)
-        Text(body, style = V3Type.caption, color = tint)
-    }
-}
-
-@Composable
-internal fun WatchedChip() {
-    val c = v3
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(V3Radius.pill))
-            .background(c.success.copy(alpha = 0.15f))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.CheckCircle, null, tint = c.success, modifier = Modifier.size(10.dp))
-        Spacer(Modifier.width(3.dp))
-        Text("watched", style = V3Type.caption, color = c.success)
-    }
-}
-
-@Composable
-private fun JfProgress(watched: Boolean, position: Double, runtime: Double) {
-    if (!watched && (position <= 0 || runtime <= 0)) return
-    val c = v3
-    val fraction = if (watched) 1f else (position / runtime).toFloat().coerceIn(0f, 1f)
-    Spacer(Modifier.height(2.dp))
-    LinearProgressIndicator(
-        progress = { fraction },
-        modifier = Modifier.fillMaxWidth().height(3.dp),
-        color = if (watched) c.success else c.activeText,
-        trackColor = c.surface,
-    )
-    Text(
-        if (watched) "Watched" else "${fmtClock(position)} / ${fmtClock(runtime)} · ${fmtLeft(runtime - position)}",
-        style = V3Type.caption,
-        color = if (watched) c.success else c.textTertiary,
-    )
-}
-
-@Composable
-internal fun checkboxColors() = CheckboxDefaults.colors(
-    checkedColor = v3.accent,
-    uncheckedColor = v3.textTertiary,
-    checkmarkColor = androidx.compose.ui.graphics.Color.White,
-)
 
 // ---------------------------------------------------------------- rows model
 
@@ -888,42 +642,13 @@ private sealed interface BrowseRow {
         override val key get() = "season:${season.path}"
     }
 
-    data class Episode(val episode: StorageEpisode) : BrowseRow {
-        override val key get() = "episode:${episode.season}:${episode.episode}:${episode.name}"
+    // The season's path keeps the key unique: two series can both have an
+    // S01E01 with the same name, and a repeated key crashes the list.
+    data class Episode(val episode: StorageEpisode, val seasonPath: String) : BrowseRow {
+        override val key get() = "episode:$seasonPath:${episode.season}:${episode.episode}:${episode.name}"
     }
 
     data class File(val file: StorageFileEntry, val depth: Int) : BrowseRow {
         override val key get() = "file:${file.path}"
-    }
-}
-
-// ---------------------------------------------------------------- formatting
-
-internal fun fmtBytes(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var index = 0
-    while (value >= 1024 && index < units.lastIndex) {
-        value /= 1024
-        index++
-    }
-    return if (index == 0) "${value.toLong()} ${units[index]}" else "%.1f %s".format(value, units[index])
-}
-
-private fun fmtClock(seconds: Double): String {
-    val total = seconds.toInt().coerceAtLeast(0)
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
-
-private fun fmtLeft(seconds: Double): String {
-    val mins = (seconds / 60).toInt().coerceAtLeast(0)
-    return when {
-        mins <= 0 -> "almost done"
-        mins >= 60 -> "${mins / 60} h ${mins % 60} min left"
-        else -> "$mins min left"
     }
 }

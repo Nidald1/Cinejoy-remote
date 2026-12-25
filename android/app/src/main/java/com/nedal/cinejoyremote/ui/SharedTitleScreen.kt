@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -39,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -166,7 +164,7 @@ private fun TitleDetails(
                     } else {
                         Icon(Icons.Rounded.Download, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Download", fontWeight = FontWeight.Bold)
+                        Text("تنزيل", fontWeight = FontWeight.Bold)
                     }
                 }
                 OutlinedButton(
@@ -180,7 +178,7 @@ private fun TitleDetails(
                     } else {
                         Icon(Icons.Rounded.Add, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Add to Library", fontWeight = FontWeight.SemiBold)
+                        Text("إضافة إلى المكتبة", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

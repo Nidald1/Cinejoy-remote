@@ -1,5 +1,6 @@
 package com.nedal.cinejoyremote.ui.v3
 
+import com.nedal.cinejoyremote.ui.sourceName
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -34,20 +36,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.nedal.cinejoyremote.presentation.FetchJob
 import com.nedal.cinejoyremote.presentation.FetchQueueViewModel
 import com.nedal.cinejoyremote.presentation.SpeedTest
+import com.nedal.cinejoyremote.ui.countOf
 import com.nedal.cinejoyremote.ui.v3.components.EmptyState
 import com.nedal.cinejoyremote.ui.v3.components.SpeedChip
 import com.nedal.cinejoyremote.ui.v3.components.V3Divider
@@ -91,18 +92,16 @@ fun V3FetchScreen(
 
     if (jobs.isEmpty()) {
         EmptyState(
-            icon = Icons.Rounded.Download,
-            title = "Nothing queued yet",
-            body = "Open a movie or episode and tap Download to queue it here. " +
-                "Links resolve in the background — you can keep browsing while you wait.",
+            icon = Icons.Rounded.TravelExplore,
+            title = "No links to choose from",
+            body = "Tap Download on a movie or an episode. Its links are looked up here " +
+                "while you keep browsing.",
             actions = {
                 androidx.compose.material3.Button(
                     onClick = onBrowseLibrary,
                     shape = RoundedCornerShape(V3Radius.sm),
                 ) {
-                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(V3Space.sm))
-                    Text("Browse library", style = V3Type.chip)
+                    Text("Browse Library", style = V3Type.chip)
                 }
             },
         )
@@ -111,27 +110,27 @@ fun V3FetchScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(V3Space.gutter),
+        contentPadding = PaddingValues(
+            start = V3Space.gutter,
+            end = V3Space.gutter,
+            bottom = V3Space.bottomClearance,
+        ),
         verticalArrangement = Arrangement.spacedBy(V3Space.md),
     ) {
         item(key = "header") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${jobs.size} title${if (jobs.size == 1) "" else "s"} queued", style = V3Type.sectionTitle, color = c.text)
-                    val ready = jobs.count { it.queued }
-                    val resolving = jobs.count { it.anyLoading }
+                    val searching = jobs.count { it.anyLoading }
                     Text(
-                        when {
-                            resolving > 0 -> "$resolving resolving now · ${jobs.size - resolving} ready"
-                            else -> "All sources resolved"
-                        },
+                        if (searching > 0) "Still looking for links on $searching of ${countOf(jobs.size, "title")}"
+                        else "${countOf(jobs.size, "title")}, all sources checked",
                         style = V3Type.caption,
                         color = c.textSecondary,
                     )
                 }
                 if (jobs.any { it.queued }) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Clear queued", style = V3Type.caption12, color = c.activeText, modifier = Modifier
+                        Text("Clear started", style = V3Type.caption12, color = c.activeText, modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable { vm.clearFinished() }
                             .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -224,7 +223,7 @@ private fun FetchJobCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.CheckCircle, null, tint = c.success, modifier = Modifier.size(12.dp))
                         Spacer(Modifier.width(V3Space.xs))
-                        Text("Queued on the PC", style = V3Type.caption, color = c.success)
+                        Text("Sent to the PC", style = V3Type.caption, color = c.success)
                     }
                 }
             }
@@ -315,38 +314,33 @@ private fun SourceRow(
             hasData -> Icon(Icons.Rounded.CheckCircle, null, tint = c.success, modifier = Modifier.size(14.dp))
             else -> Box(Modifier.size(8.dp).clip(CircleShape).background(c.textTertiary))
         }
+        Spacer(Modifier.width(V3Space.md))
+        val failed = error != null && !hasData
+        Column(Modifier.weight(1f)) {
+            Text(
+                sourceName(source),
+                style = V3Type.body14,
+                color = if (hasData) c.text else c.textSecondary,
+            )
+            Text(
+                when {
+                    loading && hasData -> "Checking again…"
+                    loading -> "Looking for links…"
+                    failed -> error.orEmpty()
+                    hasData -> "Links found"
+                    else -> "Not checked"
+                },
+                style = V3Type.caption12,
+                color = if (failed) c.error else c.textTertiary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.width(V3Space.sm))
-        Text(
-            FetchJob.SOURCE_LABELS[source] ?: source,
-            style = V3Type.body14,
-            color = when {
-                hasData -> c.text
-                error != null && !hasData -> c.error
-                else -> c.textSecondary
-            },
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            when {
-                loading && hasData -> "refreshing…"
-                loading -> "fetching…"
-                error != null && !hasData -> error.take(38)
-                hasData -> "ready"
-                else -> "idle"
-            },
-            style = V3Type.caption,
-            color = when {
-                loading -> c.accent
-                error != null && !hasData -> c.error
-                hasData -> c.success
-                else -> c.textTertiary
-            },
-        )
-        Spacer(Modifier.width(V3Space.sm))
-        SpeedChip(test = test, onClick = onSpeedTest)
+        if (hasData) SpeedChip(test = test, onClick = onSpeedTest)
         if (error != null || hasData) {
-            androidx.compose.material3.IconButton(onClick = onRefresh, modifier = Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.Refresh, "Refresh ${FetchJob.SOURCE_LABELS[source]}", tint = c.textTertiary, modifier = Modifier.size(16.dp))
+            androidx.compose.material3.IconButton(onClick = onRefresh, modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Rounded.Refresh, "Check ${sourceName(source)} again", tint = c.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
     }

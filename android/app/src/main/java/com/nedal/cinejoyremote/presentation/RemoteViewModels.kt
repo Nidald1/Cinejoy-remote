@@ -7,6 +7,7 @@ import com.nedal.cinejoyremote.domain.DownloadTask
 import com.nedal.cinejoyremote.domain.Episode
 import com.nedal.cinejoyremote.domain.LibraryShow
 import com.nedal.cinejoyremote.domain.MirrorRepository
+import com.nedal.cinejoyremote.domain.PlaybackState
 import com.nedal.cinejoyremote.core.WolSender
 import com.nedal.cinejoyremote.domain.RemoteEvent
 import kotlinx.coroutines.delay
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.nedal.cinejoyremote.domain.SeerrRequest
@@ -26,6 +28,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.Duration
@@ -61,6 +64,8 @@ class DevicesViewModel(
         }
     }
 }
+
+private const val QUEUE_STATE_TIMEOUT_MS = 15_000L
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DownloadsViewModel(
@@ -112,11 +117,29 @@ class DownloadsViewModel(
         result.exceptionOrNull()?.let { _error.value = it.message }
     }
 
+    // Null until the PC has said whether its queue is paused.
+    private val _queuePaused = MutableStateFlow<Boolean?>(null)
+    val queuePaused: StateFlow<Boolean?> = _queuePaused
+
+    /** Asks the PC; a PC that does not answer leaves the last known state. */
+    fun loadQueueState() = viewModelScope.launch {
+        val d = devicesVm.selectedDeviceId.value ?: return@launch
+        mirror.sendCommandForResult(d, "ping", emptyMap(), timeoutMs = QUEUE_STATE_TIMEOUT_MS)
+            .getOrNull()
+            ?.get("queuePaused")?.jsonPrimitive?.booleanOrNull
+            ?.let { _queuePaused.value = it }
+    }
+
     // Pause/resume the whole queue on the PC (parity with the desktop toolbar).
     fun queuePause(paused: Boolean) = viewModelScope.launch {
         val d = devicesVm.selectedDeviceId.value ?: return@launch
+        val before = _queuePaused.value
+        _queuePaused.value = paused
         val result = ServiceLocator.sendCommand(d, "queue-pause", mapOf("paused" to paused.toString()))
-        result.exceptionOrNull()?.let { _error.value = it.message }
+        result.exceptionOrNull()?.let {
+            _queuePaused.value = before
+            _error.value = it.message
+        }
     }
 
     fun clearError() {
@@ -124,14 +147,43 @@ class DownloadsViewModel(
     }
 }
 
+/** A title the user started in Jellyfin and has not finished. */
+data class ContinueItem(val show: LibraryShow, val playback: PlaybackState)
+
+private const val CONTINUE_LIMIT = 10
+
+private fun continueItems(shows: List<LibraryShow>, playback: List<PlaybackState>): List<ContinueItem> {
+    val byId = shows.associateBy { it.showId }
+    return playback
+        .filter { !it.played && it.positionSeconds > 0 && it.positionSeconds < it.runtimeSeconds }
+        .sortedByDescending { it.lastPlayedAt ?: "" }
+        .distinctBy { it.showId }
+        .mapNotNull { state -> byId[state.showId]?.let { ContinueItem(it, state) } }
+        .take(CONTINUE_LIMIT)
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
     private val mirror: MirrorRepository = ServiceLocator.mirrorRepository,
     devicesVm: DevicesViewModel,
 ) : ViewModel() {
+    // False until the first library rows arrive, so the screen can tell "still
+    // loading" from "really empty".
+    private val _loaded = MutableStateFlow(false)
+    val loaded: StateFlow<Boolean> = _loaded
+
     val shows: StateFlow<List<LibraryShow>> =
         devicesVm.selectedDeviceId.flatMapLatest { deviceId ->
-            if (deviceId == null) flowOf(emptyList()) else mirror.observeLibrary(deviceId)
+            if (deviceId == null) flowOf(emptyList())
+            else mirror.observeLibrary(deviceId).onEach { _loaded.value = true }
+        }.catch { emit(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Started but unfinished in Jellyfin, newest first, one entry per title.
+    val continueWatching: StateFlow<List<ContinueItem>> =
+        devicesVm.selectedDeviceId.flatMapLatest { deviceId ->
+            if (deviceId == null) flowOf(emptyList())
+            else combine(shows, mirror.observePlayback(deviceId), ::continueItems)
         }.catch { emit(emptyList()) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -779,7 +831,7 @@ class ConnectionViewModel(
         val steps = mutableListOf<CheckStep>()
 
         if (deviceId == null) {
-            steps += CheckStep("Phone → Supabase", false, "No PC selected yet")
+            steps += CheckStep("Phone to cloud", false, "No PC selected yet")
             _state.value = CheckState.Done(steps, false)
             return@launch
         }
@@ -788,22 +840,22 @@ class ConnectionViewModel(
         val dbMs = System.currentTimeMillis() - t0
         val readErr = read.exceptionOrNull()
         if (readErr != null) {
-            steps += CheckStep("Phone → Supabase", false, readErr.message ?: "read failed")
+            steps += CheckStep("Phone to cloud", false, readErr.message ?: "read failed")
             _state.value = CheckState.Done(steps, false)
             return@launch
         }
         val device = read.getOrNull()
-        steps += CheckStep("Phone → Supabase", true, "device row read in ${dbMs}ms")
+        steps += CheckStep("Phone to cloud", true, "answered in $dbMs ms")
 
         val age = ageSeconds(device?.lastSeen)
         val fresh = age != null && age < ONLINE_WINDOW_S
         steps += CheckStep(
-            "PC heartbeat",
+            "PC to cloud",
             fresh,
             when {
-                age == null -> "no heartbeat yet — the PC app has never signed in"
-                fresh -> "last seen ${age}s ago"
-                else -> "last seen ${age}s ago — the PC app is stopped, asleep, or signed out"
+                age == null -> "CineJoy on the PC has never signed in"
+                fresh -> "last seen $age s ago"
+                else -> "last seen ${age / 60} min ago: the PC is off, asleep, or CineJoy is closed"
             },
         )
 
@@ -812,23 +864,23 @@ class ConnectionViewModel(
         val pingMs = System.currentTimeMillis() - t1
         val pongErr = pong.exceptionOrNull()
         if (pongErr != null) {
-            steps += CheckStep("Command round trip", false, pongErr.message ?: "no answer in 20s")
+            steps += CheckStep("Phone to PC and back", false, pongErr.message ?: "no answer in 20 seconds")
         } else {
             val res = pong.getOrNull()
             val version = res?.get("version")?.jsonPrimitive?.contentOrNull ?: "?"
             val host = res?.get("host")?.jsonPrimitive?.contentOrNull ?: "PC"
-            steps += CheckStep("Command round trip", true, "answered in ${pingMs}ms · $host v$version")
+            steps += CheckStep("Phone to PC and back", true, "answered in $pingMs ms · $host, CineJoy $version")
         }
 
         val mac = device?.mac
         val bcast = device?.bcast
         steps += CheckStep(
-            "Wake-on-LAN",
+            "Waking the PC",
             !mac.isNullOrBlank() && !bcast.isNullOrBlank(),
             when {
-                mac.isNullOrBlank() -> "PC has not mirrored a MAC yet — run migration-v4-wake.sql"
-                bcast.isNullOrBlank() -> "MAC mirrored, broadcast address unknown"
-                else -> "mac $mac → $bcast"
+                mac.isNullOrBlank() -> "the PC has not shared its network address yet"
+                bcast.isNullOrBlank() -> "the home network address is unknown"
+                else -> "ready ($mac)"
             },
             critical = false,
         )

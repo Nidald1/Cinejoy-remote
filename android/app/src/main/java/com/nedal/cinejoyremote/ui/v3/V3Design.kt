@@ -1,6 +1,5 @@
 package com.nedal.cinejoyremote.ui.v3
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -106,7 +105,7 @@ object V3Space {
     val xl = androidx.compose.ui.unit.Dp(24f)
     val xxl = androidx.compose.ui.unit.Dp(32f)
     val listGap = androidx.compose.ui.unit.Dp(12f)
-    val bottomClearance = androidx.compose.ui.unit.Dp(96f)
+    val bottomClearance = androidx.compose.ui.unit.Dp(32f)
 }
 
 object V3Radius {
@@ -119,14 +118,10 @@ object V3Radius {
     val pill = androidx.compose.ui.unit.Dp(999f) // fully rounded
 }
 
-/** Hard layout limits from the spec — measured in the phase reports. */
+/** Fixed bar heights. */
 object V3Limits {
     const val TOP_BAR_DP = 56
-    const val TABS_DP = 40
-    const val BOTTOM_BAR_DP = 80       // including gesture inset; 64dp touch area
     const val BOTTOM_TOUCH_DP = 64
-    const val POSTER_W_DP = 112
-    const val POSTER_H_DP = 168
 }
 
 /** Reusable color palette for the current Appearance mode. */

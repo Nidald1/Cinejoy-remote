@@ -6,23 +6,26 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -34,25 +37,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.HourglassTop
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Tune
-import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -75,11 +77,10 @@ import com.nedal.cinejoyremote.share.SharedLinkInbox
 import com.nedal.cinejoyremote.share.TmdbRef
 import com.nedal.cinejoyremote.share.parseTmdbRef
 import com.nedal.cinejoyremote.ui.AuthScreen
+import com.nedal.cinejoyremote.ui.DetailPickInbox
 import com.nedal.cinejoyremote.ui.theme.Motion
-import com.nedal.cinejoyremote.ui.LibrarySearchScreen
 import com.nedal.cinejoyremote.ui.SeerrSession
 import com.nedal.cinejoyremote.ui.SharedTitleScreen
-import com.nedal.cinejoyremote.ui.ShowDetailScreen
 import com.nedal.cinejoyremote.ui.UpdateDialog
 import com.nedal.cinejoyremote.ui.v3.components.BarVisibility
 import com.nedal.cinejoyremote.ui.v3.components.CountBadge
@@ -87,11 +88,11 @@ import com.nedal.cinejoyremote.ui.v3.components.NavSpec
 import com.nedal.cinejoyremote.ui.v3.components.V3BottomNav
 import com.nedal.cinejoyremote.ui.v3.components.V3IconAction
 import com.nedal.cinejoyremote.ui.v3.components.V3TopBar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
-import androidx.compose.material.icons.rounded.Storage
 import com.nedal.cinejoyremote.presentation.StorageViewModel
 
 /** Entry point of the v3 redesign — wired into MainActivity. */
@@ -99,8 +100,10 @@ import com.nedal.cinejoyremote.presentation.StorageViewModel
 fun V3App(authVm: AuthViewModel = viewModel()) {
     val authState by authVm.authState.collectAsState(initial = AuthState.Loading)
     when (authState) {
-        is AuthState.Loading -> Box(Modifier) // brief blank; replaced in Phase 6
-        is AuthState.SignedOut -> AuthScreen(authVm) // v3 auth lands in Phase 6
+        is AuthState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = v3.accent)
+        }
+        is AuthState.SignedOut -> AuthScreen(authVm)
         is AuthState.SignedIn -> V3MainShell(onSignOut = authVm::signOut, authVm = authVm)
     }
 }
@@ -115,20 +118,52 @@ private fun pcOnline(lastSeen: String?): Boolean {
     return Duration.between(at, Instant.now()).seconds < 150
 }
 
-private fun pcAgeLabel(lastSeen: String?): String? {
-    if (lastSeen.isNullOrBlank()) return null
-    val at = runCatching { Instant.parse(lastSeen) }.getOrNull()
-        ?: runCatching { java.time.OffsetDateTime.parse(lastSeen).toInstant() }.getOrNull()
-        ?: return null
-    val s = Duration.between(at, Instant.now()).seconds
-    return when {
-        s < 90 -> "seen ${s}s ago"
-        s < 5400 -> "seen ${s / 60}m ago"
-        else -> "seen ${s / 3600}h ago"
+private val ACTIVE_TASK_STATES = setOf("queued", "resolving", "downloading", "paused", "extracting")
+
+private const val HOME_ROUTE = "library"
+private const val BACK_AGAIN_WINDOW_MS = 2_200L
+private const val UPDATE_POLL_MS = 5 * 60 * 1000L
+
+// Pages that draw their own header (or, for Seerr, no app chrome at all).
+private val OWN_HEADER_ROUTES = setOf("show/{showId}", "batch/{showId}/{season}")
+
+private val ROUTE_TITLES = mapOf(
+    HOME_ROUTE to "Library",
+    "downloads" to "Downloads",
+    "notifications" to "Notifications",
+    "settings" to "Settings",
+    "fetch" to "Choose a source",
+    "storage" to "Storage",
+    "search" to "Search",
+    "shared/{type}/{tmdbId}" to "Shared title",
+)
+
+private val TAB_ROUTES = setOf(HOME_ROUTE, "downloads", "notifications", "seerr", "settings")
+
+/** The bottom tab a page belongs to, so a tab stays lit on its sub-pages. */
+private fun tabFor(route: String): String = when (route) {
+    in TAB_ROUTES -> route
+    "fetch" -> "downloads"
+    "storage" -> "settings"
+    else -> HOME_ROUTE
+}
+
+/**
+ * Opens a bottom tab. A tab that is already under the current page is reached
+ * by popping back to it: navigating to it with restoreState would bring back
+ * the page that was open on top, and the tab would seem dead.
+ */
+private fun NavController.openTab(route: String) {
+    val popped = popBackStack(route, inclusive = false, saveState = true)
+    if (popped || route == HOME_ROUTE) return
+    navigate(route) {
+        popUpTo(HOME_ROUTE) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
     }
 }
 
-private val ACTIVE_TASK_STATES = setOf("queued", "resolving", "downloading", "paused", "extracting")
+private fun NavController.openPage(route: String) = navigate(route) { launchSingleTop = true }
 
 @Composable
 fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
@@ -151,47 +186,12 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
     val scope = rememberCoroutineScope()
     var backAt by remember { mutableLongStateOf(0L) }
 
-    // Bars are pure scroll OBSERVERS (always Offset.Zero) — lists keep every
-    // pixel of their scroll; the bars just watch deltas and slide away.
-    var topBarVisible by remember { mutableStateOf(true) }
-    var topAcc by remember { mutableStateOf(0f) }
-    var bottomBarVisible by remember { mutableStateOf(true) }
-    var bottomAcc by remember { mutableStateOf(0f) }
-    val topConn = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                val dy = available.y
-                if (dy == 0f) return Offset.Zero
-                if ((dy > 0f) != (topAcc > 0f)) topAcc = 0f
-                topAcc += dy
-                if (topAcc <= -48f) { topBarVisible = false; topAcc = 0f }
-                else if (topAcc >= 160f) { topBarVisible = true; topAcc = 0f }
-                return Offset.Zero
-            }
-        }
-    }
-    val bottomConn = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                val dy = available.y
-                if (dy == 0f) return Offset.Zero
-                if ((dy > 0f) != (bottomAcc > 0f)) bottomAcc = 0f
-                bottomAcc += dy
-                if (bottomAcc <= -48f) { bottomBarVisible = false; bottomAcc = 0f }
-                else if (bottomAcc >= 160f) { bottomBarVisible = true; bottomAcc = 0f }
-                return Offset.Zero
-            }
-        }
-    }
-    LaunchedEffect(route) {
-        topBarVisible = true; topAcc = 0f
-        bottomBarVisible = true; bottomAcc = 0f
-    }
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    val bars = rememberBarScrollState()
+    LaunchedEffect(route) { bars.show() }
+    var addLinkOpen by remember { mutableStateOf(false) }
 
-    // Update flow: silent launch check; popup reused from the old UI until
-    // the v3 dialog lands in Phase 6.
+    // Update flow: silent launch check, then a popup when there is a release.
     val updateVm: UpdateViewModel = viewModel()
     val updateState by updateVm.state.collectAsState()
     val updatePopup by updateVm.popupVisible.collectAsState()
@@ -200,30 +200,23 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
     LaunchedEffect(Unit) {
         while (true) {
             updateVm.autoCheck(context)
-            kotlinx.coroutines.delay(5 * 60 * 1000L)
+            delay(UPDATE_POLL_MS)
         }
     }
 
-    // Back: detail/search/share -> pop; root tab -> library; library -> the
-    // "press back again to exit" guard. (Seerr adds its own WebView back
-    // handler in Phase 3.)
+    // Back: any page -> the one before it; Library -> "press back again".
+    // (Seerr and the batch wizard claim back themselves first.)
     BackHandler(enabled = true) {
-        when {
-            nav.previousBackStackEntry != null -> nav.popBackStack()
-            route == "library" -> {
-                val now = System.currentTimeMillis()
-                if (now - backAt < 2200) {
-                    (context as? Activity)?.finish()
-                } else {
-                    backAt = now
-                    scope.launch { snackbar.showSnackbar("Press back again to exit") }
-                }
-            }
-            else -> nav.navigate("library") {
-                popUpTo("library") { saveState = true }
-                launchSingleTop = true
-                restoreState = true
-            }
+        if (nav.previousBackStackEntry != null) {
+            nav.popBackStack()
+            return@BackHandler
+        }
+        val now = System.currentTimeMillis()
+        if (now - backAt < BACK_AGAIN_WINDOW_MS) {
+            (context as? Activity)?.finish()
+        } else {
+            backAt = now
+            scope.launch { snackbar.showSnackbar("Press back again to exit") }
         }
     }
 
@@ -258,9 +251,6 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
     val devices by devicesVm.devices.collectAsState()
     LaunchedEffect(devices) { devicesVm.autoSelect(devices) }
     val online = remember(devices) { devices.any { pcOnline(it.lastSeen) } }
-    val lastSeenAge = remember(devices) {
-        devices.mapNotNull { it.lastSeen }.maxByOrNull { it }?.let { pcAgeLabel(it) }
-    }
 
     val shellAuth by authVm.authState.collectAsState(initial = AuthState.Loading)
     val signedInEmail = (shellAuth as? AuthState.SignedIn)?.email
@@ -268,79 +258,60 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
 
     val fullscreen = route == "seerr" // Seerr owns the whole screen (spec §3.5)
     val activeDownloads = remember(tasks) { tasks.count { it.state in ACTIVE_TASK_STATES } }
-    // Fetch badge: red count while sources are resolving, green dot once
-    // something is ready to start downloading — so the queue is discoverable
-    // from every screen without a 6th bottom-nav tab.
+    // Link lookups run in the background; the button appears only while there
+    // is something to look at, so the bar stays quiet the rest of the time.
     val fetching by fetchVm.activeCount.collectAsState()
     val fetchReady by fetchVm.availableCount.collectAsState()
 
     Scaffold(
-        modifier = Modifier
-            .nestedScroll(topConn)
-            .nestedScroll(bottomConn),
+        modifier = Modifier.nestedScroll(bars),
         topBar = {
             if (!fullscreen) {
-                // Solid chrome that OWNS the status bar: the app color fills
-                // the inset area so the clock/icons sit on an app-colored
-                // band (part of the UI, Facebook-style) instead of floating
-                // over the title. The band stays even when the slim row
-                // collapses on scroll, so content slides under an opaque
-                // strip instead of colliding with the system icons.
+                // The bar owns the status-bar band: it stays opaque when the
+                // row collapses, so content never collides with the clock.
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .background(v3.background)
                         .windowInsetsPadding(WindowInsets.statusBars),
                 ) {
-                    BarVisibility(visible = topBarVisible, fromBottom = false) {
-                    V3TopBar(
-                        title = when (route) {
-                            "downloads" -> "Downloads"
-                            "notifications" -> "Notifications"
-                            "settings" -> "Settings"
-                            "fetch" -> "Fetching"
-                            "storage" -> "Storage"
-                            else -> "Library"
-                        },
-                        online = online,
-                        avatarLetter = (signedInEmail?.firstOrNull() ?: '●').uppercaseChar(),
-                        onAvatar = { profileOpen = true },
-                        actions = {
-                            V3IconAction(Icons.Rounded.Storage, "Storage") {
-                                nav.navigate("storage") { launchSingleTop = true }
-                            }
-                            Box {
-                                V3IconAction(Icons.Rounded.HourglassTop, "Fetching") {
-                                    nav.navigate("fetch") {
-                                        popUpTo("library") { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
+                    if (route !in OWN_HEADER_ROUTES) {
+                        BarVisibility(visible = bars.visible) {
+                            V3TopBar(
+                                title = ROUTE_TITLES[route] ?: "CineJoy",
+                                online = online,
+                                avatarLetter = (signedInEmail?.firstOrNull() ?: '●').uppercaseChar(),
+                                onAvatar = { profileOpen = true },
+                                // Through the system back, so a page with
+                                // something open inside closes that first.
+                                onBack = if (route in TAB_ROUTES) null else {
+                                    { backDispatcher?.onBackPressed() }
+                                },
+                                actions = {
+                                    if (route != "fetch" && fetching + fetchReady > 0) {
+                                        FetchButton(fetching) { nav.openPage("fetch") }
                                     }
-                                }
-                                when {
-                                    fetching > 0 -> Box(Modifier.align(Alignment.TopEnd)) {
-                                        CountBadge(fetching, selected = true)
+                                    if (route == HOME_ROUTE) {
+                                        V3IconAction(Icons.Rounded.Search, "Search library") {
+                                            nav.openPage("search")
+                                        }
+                                        V3IconAction(Icons.Rounded.Add, "Add by link") { addLinkOpen = true }
                                     }
-                                    fetchReady > 0 -> Box(
-                                        Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 10.dp, end = 10.dp)
-                                            .size(9.dp)
-                                            .clip(CircleShape)
-                                            .background(v3.success),
-                                    )
-                                }
-                            }
-                        },
-                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(data, containerColor = v3.sheet, contentColor = v3.text, actionColor = v3.activeText)
+            }
+        },
         bottomBar = {
             if (!fullscreen) {
-                BarVisibility(visible = bottomBarVisible, fromBottom = true) {
+                BarVisibility(visible = bars.visible) {
                     V3BottomNav(
                         items = listOf(
                             NavSpec("library", "Library", Icons.Rounded.Home),
@@ -349,14 +320,8 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                             NavSpec("seerr", "Seerr", Icons.Rounded.Language),
                             NavSpec("settings", "Settings", Icons.Rounded.Tune),
                         ),
-                        current = route,
-                        onSelect = { target ->
-                            nav.navigate(target) {
-                                popUpTo("library") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        current = tabFor(route),
+                        onSelect = { nav.openTab(it) },
                     )
                 }
             }
@@ -371,27 +336,28 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
             if (ref == null) {
                 snackbar.showSnackbar("The shared text has no TMDb movie or series link")
             } else {
-                nav.navigate("shared/${ref.type}/${ref.id}") { launchSingleTop = true }
+                nav.openPage("shared/${ref.type}/${ref.id}")
             }
         }
 
         NavHost(
             navController = nav,
-            startDestination = "library",
+            startDestination = HOME_ROUTE,
             enterTransition = { Motion.screenEnter },
             exitTransition = { Motion.screenExit },
             popEnterTransition = { Motion.screenPopEnter },
             popExitTransition = { Motion.screenPopExit },
             modifier = Modifier.padding(padding),
         ) {
-            composable("library") {
+            composable(HOME_ROUTE) {
                 val libraryVm: LibraryViewModel = viewModel(factory = factory)
                 V3LibraryScreen(
                     devicesVm = devicesVm,
                     vm = libraryVm,
                     snackbar = snackbar,
                     onOpenShow = { showId -> nav.navigate("show/${Uri.encode(showId)}") },
-                    onOpenSearch = { nav.navigate("search") },
+                    addLinkOpen = addLinkOpen,
+                    onAddLink = { addLinkOpen = it },
                 )
             }
             composable("downloads") {
@@ -399,20 +365,9 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                     devicesVm = devicesVm,
                     vm = downloadsVm,
                     snackbar = snackbar,
-                    onBrowseLibrary = {
-                        nav.navigate("library") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onOpenSeerr = {
-                        nav.navigate("seerr") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onOpenShow = { showId -> nav.openPage("show/${Uri.encode(showId)}") },
+                    onBrowseLibrary = { nav.openTab(HOME_ROUTE) },
+                    onOpenSeerr = { nav.openTab("seerr") },
                 )
             }
             composable("notifications") {
@@ -420,15 +375,10 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                     vm = requestsVm,
                     snackbar = snackbar,
                     onAcceptedShow = { showId ->
-                        nav.navigate("show/${Uri.encode(showId)}").let { }
+                        DetailPickInbox.offer(showId)
+                        nav.navigate("show/${Uri.encode(showId)}")
                     },
-                    onOpenSeerr = {
-                        nav.navigate("seerr") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onOpenSeerr = { nav.openTab("seerr") },
                 )
             }
             composable("search") {
@@ -444,13 +394,7 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                     devicesVm, vm, fetchVm, id, snackbar,
                     onBack = { nav.popBackStack() },
                     onOpenBatch = { s -> nav.navigate("batch/${Uri.encode(id)}/$s") },
-                    onOpenFetch = {
-                        nav.navigate("fetch") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onOpenFetch = { nav.openPage("fetch") },
                 )
             }
             // Multi-episode download wizard, reached from the season button: it
@@ -467,13 +411,7 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                     startSeason = season,
                     snackbar = snackbar,
                     onBack = { nav.popBackStack() },
-                    onOpenDownloads = {
-                        nav.navigate("downloads") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onOpenDownloads = { nav.openTab("downloads") },
                 )
             }
             composable("fetch") {
@@ -481,20 +419,8 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                     vm = fetchVm,
                     snackbar = snackbar,
                     onOpenShow = { showId -> nav.navigate("show/${Uri.encode(showId)}") },
-                    onOpenDownloads = {
-                        nav.navigate("downloads") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onBrowseLibrary = {
-                        nav.navigate("library") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onOpenDownloads = { nav.openTab("downloads") },
+                    onBrowseLibrary = { nav.openTab(HOME_ROUTE) },
                 )
             }
             composable("shared/{type}/{tmdbId}") { entry ->
@@ -524,13 +450,7 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                     snackbar = snackbar,
                     session = seerrSession,
                     selectedDevice = selectedDevice,
-                    onGoHome = {
-                        nav.navigate("library") {
-                            popUpTo("library") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    onGoHome = { nav.openTab(HOME_ROUTE) },
                 )
             }
             composable("storage") {
@@ -546,9 +466,8 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
                     updateVm = updateVm,
                     devicesVm = devicesVm,
                     connection = connectionVm,
-                    onOpenStorage = {
-                        nav.navigate("storage") { launchSingleTop = true }
-                    },
+                    snackbar = snackbar,
+                    onOpenStorage = { nav.openPage("storage") },
                 )
             }
         }
@@ -581,14 +500,22 @@ fun V3MainShell(onSignOut: () -> Unit, authVm: AuthViewModel) {
     }
 }
 
+/** Shortcut to the link lookups: a count while they run, a green dot when ready. */
 @Composable
-internal fun V3Placeholder(title: String, subtitle: String) {
-    val c = v3
-    Box(Modifier.padding(V3Space.gutter)) {
-        androidx.compose.material3.Text(
-            "$title — $subtitle",
-            style = V3Type.body14,
-            color = c.textTertiary,
-        )
+private fun FetchButton(running: Int, onClick: () -> Unit) {
+    Box {
+        V3IconAction(Icons.Rounded.TravelExplore, "Links being found", onClick = onClick)
+        if (running > 0) {
+            Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp)) { CountBadge(running, selected = true) }
+        } else {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 10.dp, end = 10.dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(v3.success),
+            )
+        }
     }
 }

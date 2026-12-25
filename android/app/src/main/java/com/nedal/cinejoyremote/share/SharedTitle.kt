@@ -76,7 +76,15 @@ object TmdbFetcher {
     private val http by lazy { HttpClient(OkHttp) { expectSuccess = true } }
     private val json = Json { ignoreUnknownKeys = true }
 
-    suspend fun fetch(ref: TmdbRef): Result<SharedTitle> = runCatching {
+    // Successful answers stay in memory, so scrolling back to a poster or
+    // reopening a title does not ask TMDb again. Failures are not kept.
+    private val answers = java.util.concurrent.ConcurrentHashMap<TmdbRef, SharedTitle>()
+
+    suspend fun fetch(ref: TmdbRef): Result<SharedTitle> =
+        answers[ref]?.let { Result.success(it) }
+            ?: request(ref).onSuccess { answers[ref] = it }
+
+    private suspend fun request(ref: TmdbRef): Result<SharedTitle> = runCatching {
         val body = http.get(
             "$TMDB_API/${ref.type}/${ref.id}?api_key=$TMDB_KEY&language=$TMDB_LANG&append_to_response=credits",
         ).bodyAsText()

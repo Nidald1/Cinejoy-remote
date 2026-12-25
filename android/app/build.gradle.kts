@@ -13,8 +13,8 @@ android {
         applicationId = "com.nedal.cinejoyremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 507017
-        versionName = "5.7.17"
+        versionCode = 508000
+        versionName = "5.8.0"
     }
 
     // CI signed builds: env vars set by .github/workflows/release.yml.

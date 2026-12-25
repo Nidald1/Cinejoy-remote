@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.InsertDriveFile
@@ -26,7 +25,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -40,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nedal.cinejoyremote.ui.countOf
+import com.nedal.cinejoyremote.ui.formatBytes
 import com.nedal.cinejoyremote.domain.StorageEpisode
 import com.nedal.cinejoyremote.domain.StorageFileEntry
 import com.nedal.cinejoyremote.domain.StorageSeason
@@ -78,10 +78,6 @@ internal fun SuggestionDetailScreen(
             Modifier.fillMaxWidth().padding(horizontal = V3Space.gutter, vertical = V3Space.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack, enabled = !deleting) {
-                Icon(Icons.Rounded.ArrowBack, "Back", tint = c.text)
-            }
-            Spacer(Modifier.width(V3Space.xs))
             Column(Modifier.weight(1f)) {
                 Text(suggestion.title, style = V3Type.sectionTitle, color = c.text)
                 Text(
@@ -117,7 +113,7 @@ internal fun SuggestionDetailScreen(
                                     style = V3Type.itemTitle,
                                     color = c.text,
                                 )
-                                Text(fmtBytes(selectedBytes), style = V3Type.caption, color = c.activeText)
+                                Text(formatBytes(selectedBytes), style = V3Type.caption, color = c.activeText)
                             }
                             TextButton(
                                 onClick = { selected = targets.map { it.key }.toSet() },
@@ -209,7 +205,7 @@ internal fun SuggestionDetailScreen(
                         )
                     }
                     Spacer(Modifier.width(V3Space.sm))
-                    Text(fmtBytes(target.size), style = V3Type.caption, color = c.textSecondary)
+                    Text(formatBytes(target.size), style = V3Type.caption, color = c.textSecondary)
                 }
             }
         }
@@ -221,7 +217,7 @@ internal fun SuggestionDetailScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("${selected.size} selected", style = V3Type.itemTitle, color = c.text)
-                    Text(fmtBytes(selectedBytes), style = V3Type.caption, color = c.textTertiary)
+                    Text(formatBytes(selectedBytes), style = V3Type.caption, color = c.textTertiary)
                 }
                 Button(
                     onClick = { confirm = true },
@@ -240,10 +236,10 @@ internal fun SuggestionDetailScreen(
     if (confirm) {
         AlertDialog(
             onDismissRequest = { if (!deleting) confirm = false },
-            title = { Text("Move ${selectedTargets.size} item(s) to the Recycle Bin?") },
+            title = { Text("Move ${countOf(selectedTargets.size, "item")} to the Recycle Bin?") },
             text = {
                 Text(
-                    "${fmtBytes(selectedBytes)} will be moved to the Windows Recycle Bin. " +
+                    "${formatBytes(selectedBytes)} will be moved to the Windows Recycle Bin. " +
                         "Anything you deselected stays on disk. Jellyfin will drop the deleted items from its library.",
                     style = V3Type.body,
                 )
@@ -278,11 +274,11 @@ private data class SuggestionTarget(
 )
 
 private fun fileSummary(files: List<StorageFileEntry>, fallbackCount: Int): String {
-    if (files.isEmpty()) return "$fallbackCount file(s)"
+    if (files.isEmpty()) return countOf(fallbackCount, "file")
     val names = files.mapNotNull {
         it.name.ifBlank { it.path.substringAfterLast('\\') }.takeIf(String::isNotBlank)
     }
-    if (names.isEmpty()) return "$fallbackCount file(s)"
+    if (names.isEmpty()) return countOf(fallbackCount, "file")
     val visible = names.take(2).joinToString(" · ")
     return if (names.size > 2) "$visible +${names.size - 2} more" else visible
 }

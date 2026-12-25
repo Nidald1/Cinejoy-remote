@@ -10,8 +10,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.core.tween as tweenAlias
-import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,9 +55,8 @@ import com.nedal.cinejoyremote.ui.v3.v3
 /* ------------------------------------------------------------------ TopBar */
 
 /**
- * 56dp slim top bar: title 22sp bold on the left; plain icon actions, a small
- * connection dot and the circular avatar on the right. No container shapes
- * behind icons (spec §2).
+ * 56dp slim top bar: optional back arrow, title, plain icon actions and the
+ * circular avatar. The dot on the avatar says whether the PC is reachable.
  */
 @Composable
 fun V3TopBar(
@@ -66,7 +65,7 @@ fun V3TopBar(
     avatarLetter: Char,
     onAvatar: () -> Unit,
     modifier: Modifier = Modifier,
-    leading: (@Composable () -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
     actions: @Composable () -> Unit = {},
 ) {
     val c = v3
@@ -74,12 +73,11 @@ fun V3TopBar(
         modifier = modifier
             .fillMaxWidth()
             .height(V3Limits.TOP_BAR_DP.dp)
-            .padding(horizontal = V3Space.gutter),
+            .padding(start = if (onBack == null) V3Space.gutter else V3Space.xs, end = V3Space.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.width(V3Space.sm))
+        if (onBack != null) {
+            V3IconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = c.text, onClick = onBack)
         }
         Text(
             title,
@@ -90,86 +88,38 @@ fun V3TopBar(
             modifier = Modifier.weight(1f),
         )
         actions()
-        // Bare status dot — semantics carry "PC online/offline" for a11y.
-        Box(
-            Modifier
-                .padding(horizontal = V3Space.md)
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(if (online) c.success else c.error)
-                .semantics { contentDescription = if (online) "PC online" else "PC offline" },
-        )
-        Box(
-            Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(c.accent)
-                .clickable(onClick = onAvatar),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                avatarLetter.toString(),
-                color = Color.White,
-                style = V3Type.itemTitle,
-                fontWeight = FontWeight.Bold,
-            )
-        }
+        AvatarButton(avatarLetter, online, onAvatar)
     }
 }
 
-/* ------------------------------------------------------------- UnderlineTabs */
-
-data class V3Tab(val key: String, val label: String, val badge: Int = 0)
-
-/** 40dp underline tabs: selected = active-blue text + 3dp rounded underline. */
+/** Account circle with a green or red presence dot for the PC. */
 @Composable
-fun UnderlineTabs(
-    tabs: List<V3Tab>,
-    selected: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun AvatarButton(letter: Char, online: Boolean, onClick: () -> Unit) {
     val c = v3
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(V3Limits.TABS_DP.dp)
-            .padding(horizontal = V3Space.gutter),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(V3Space.xl),
+    val status = if (online) "PC online" else "PC offline"
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = "Account, $status" },
+        contentAlignment = Alignment.Center,
     ) {
-        for (tab in tabs) {
-            val active = tab.key == selected
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onSelect(tab.key) }
-                    .padding(bottom = 6.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        tab.label,
-                        style = V3Type.chip,
-                        color = if (active) c.text else c.textTertiary,
-                    )
-                    if (tab.badge > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        CountBadge(tab.badge, selected = active)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier
-                        .width(28.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (active) c.accent else Color.Transparent),
-                )
-            }
+        Box(Modifier.size(34.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
+            Text(letter.toString(), color = c.onAccent, style = V3Type.itemTitle)
         }
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 5.dp, bottom = 5.dp)
+                .size(13.dp)
+                .clip(CircleShape)
+                .background(c.background)
+                .padding(2.dp)
+                .clip(CircleShape)
+                .background(if (online) c.success else c.error),
+        )
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
 }
 
 /** Small count pill: blue when its tab is selected, dark gray otherwise. */
@@ -201,7 +151,7 @@ data class NavSpec(
 )
 
 /**
- * Opaque dark bottom nav: 64dp touch row + gesture inset = 80dp total.
+ * Opaque bottom nav: 64dp touch row plus the system gesture inset.
  * 24dp icons, 11sp labels; active item gets blue icon+label plus a 3dp line
  * pinned to the bar's top edge. Downloads carries a red count badge,
  * Notifications a red dot.
@@ -290,22 +240,18 @@ fun V3BottomNav(
                 }
             }
         }
-        // Gesture inset so the total height lands at 80dp on gesture nav.
         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
-        Box(Modifier.fillMaxWidth().height(16.dp)) // floor: keeps 64+16=80dp min
     }
 }
 
 /* -------------------------------------------------- slide-in/out helper for bars */
 
 @Composable
-fun BarVisibility(visible: Boolean, fromBottom: Boolean, content: @Composable () -> Unit) {
+fun BarVisibility(visible: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
-        enter = if (fromBottom) expandVertically(tweenAlias(180)) + fadeIn(tweenAlias(180))
-        else expandVertically(tweenAlias(180)) + fadeIn(tweenAlias(180)),
-        exit = if (fromBottom) shrinkVertically(tweenAlias(160)) + fadeOut(tweenAlias(160))
-        else shrinkVertically(tweenAlias(160)) + fadeOut(tweenAlias(160)),
+        enter = expandVertically(tween(180)) + fadeIn(tween(180)),
+        exit = shrinkVertically(tween(160)) + fadeOut(tween(160)),
     ) { content() }
 }
 
@@ -324,30 +270,22 @@ fun EmptyState(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = 32.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
             Modifier
-                .size(120.dp)
+                .size(72.dp)
                 .clip(CircleShape)
-                .background(c.accent.copy(alpha = 0.10f)),
+                .background(c.accent.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
-            Box(
-                Modifier
-                    .size(84.dp)
-                    .clip(CircleShape)
-                    .background(c.accent.copy(alpha = 0.10f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, null, tint = c.accent, modifier = Modifier.size(36.dp))
-            }
+            Icon(icon, null, tint = c.activeText, modifier = Modifier.size(32.dp))
         }
-        Spacer(Modifier.height(20.dp))
-        Text(title, style = V3Type.sectionTitle.copy(fontSize = 22.sp), color = c.text)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(V3Space.lg))
+        Text(title, style = V3Type.sectionTitle.copy(fontSize = 20.sp), color = c.text, textAlign = TextAlignCenter)
+        Spacer(Modifier.height(V3Space.sm))
         Text(
             body,
             style = V3Type.body14,
@@ -363,43 +301,6 @@ fun EmptyState(
 }
 
 private val TextAlignCenter = androidx.compose.ui.text.style.TextAlign.Center
-
-/** Error state: red-tinted icon, message, Retry button. */
-@Composable
-fun ErrorState(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    val c = v3
-    Column(
-        modifier = modifier.fillMaxSize().padding(horizontal = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            androidx.compose.material.icons.Icons.Rounded.Warning,
-            null,
-            tint = c.error,
-            modifier = Modifier.size(40.dp),
-        )
-        Spacer(Modifier.height(14.dp))
-        Text("Something went wrong", style = V3Type.sectionTitle, color = c.text)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            message,
-            style = V3Type.body,
-            color = c.textSecondary,
-            textAlign = TextAlignCenter,
-        )
-        Spacer(Modifier.height(16.dp))
-        Box(
-            Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(c.accent)
-                .clickable(onClick = onRetry)
-                .padding(horizontal = 24.dp, vertical = 10.dp),
-        ) {
-            Text("Retry", color = Color.White, style = V3Type.chip)
-        }
-    }
-}
 
 /** Pulsing skeleton block — keeps layout shape while loading. */
 @Composable

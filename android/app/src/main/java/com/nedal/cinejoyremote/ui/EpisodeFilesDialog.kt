@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -72,7 +71,7 @@ fun EpisodeFilesDialog(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = checkColor)
                     Spacer(Modifier.width(10.dp))
-                    Text("Removing ${state.count} file(s) from the PC disk", color = bodyColor)
+                    Text("Removing ${countOf(state.count, "file")} from the PC disk", color = bodyColor)
                 }
             },
             confirmButton = {},
@@ -211,5 +210,3 @@ private fun fileSubtitle(f: EpisodeFile): String {
         else -> size
     }
 }
-
-// formatBytes() lives in DownloadsScreen.kt (same package) and is shared here.

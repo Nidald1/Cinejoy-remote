@@ -17,11 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
@@ -40,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.nedal.cinejoyremote.domain.SeerrRequest
 import com.nedal.cinejoyremote.presentation.RequestsViewModel
+import com.nedal.cinejoyremote.ui.countOf
 import com.nedal.cinejoyremote.ui.v3.components.EmptyState
 
 /**
@@ -82,15 +81,13 @@ fun V3NotificationsScreen(
         if (requests.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyState(
-                    icon = Icons.Rounded.Download,
+                    icon = Icons.Rounded.Notifications,
                     title = "Nothing waiting",
                     body = "When someone requests a movie or a series through Seerr it " +
                         "appears here, and you decide whether to download it.",
                     actions = {
                         TextButton(onClick = onOpenSeerr) {
-                            Icon(Icons.Rounded.Language, contentDescription = null, tint = v3.accent)
-                            Spacer(Modifier.width(V3Space.xs))
-                            Text("Open Seerr", color = v3.accent, style = V3Type.chip)
+                            Text("Open Seerr", color = v3.activeText, style = V3Type.chip)
                         }
                     },
                 )
@@ -110,11 +107,14 @@ fun V3NotificationsScreen(
         ) {
             item(key = "seerr-header") {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Seerr requests", style = V3Type.sectionTitle, color = v3.text, modifier = Modifier.weight(1f))
+                    Text(
+                        "${countOf(requests.size, "request")} from Seerr",
+                        style = V3Type.sectionTitle,
+                        color = v3.text,
+                        modifier = Modifier.weight(1f),
+                    )
                     TextButton(onClick = onOpenSeerr) {
-                        Icon(Icons.Rounded.Language, contentDescription = null, tint = v3.accent)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Open Seerr", color = v3.accent, style = V3Type.chip)
+                        Text("Open Seerr", color = v3.activeText, style = V3Type.chip)
                     }
                 }
             }
@@ -158,28 +158,15 @@ private fun V3RequestCard(req: SeerrRequest, busy: Boolean, onAccept: () -> Unit
             Spacer(Modifier.width(V3Space.md))
         }
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(V3Radius.pill))
-                        .background(c.accent.copy(alpha = 0.18f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        if (req.type == "tv") "SERIES" else "MOVIE",
-                        style = V3Type.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
-                        color = c.accent,
-                    )
-                }
-                Spacer(Modifier.width(V3Space.sm))
-                Text(
-                    listOfNotNull(req.year, req.seasons).joinToString(" · "),
-                    style = V3Type.caption,
-                    color = c.textTertiary,
-                )
-            }
-            Spacer(Modifier.height(V3Space.xs))
             Text(req.title, style = V3Type.itemTitle, color = c.text)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                listOfNotNull(if (req.type == "tv") "Series" else "Movie", req.year, req.seasons)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · "),
+                style = V3Type.caption12,
+                color = c.textSecondary,
+            )
             Spacer(Modifier.height(V3Space.md))
             Row(horizontalArrangement = Arrangement.spacedBy(V3Space.sm)) {
                 Button(

@@ -53,14 +53,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.nedal.cinejoyremote.presentation.RequestsViewModel
 import com.nedal.cinejoyremote.ui.SeerrSession
-import kotlin.math.roundToInt
 
 /**
  * V3 Seerr tab — full-screen web UI (spec §3.5, mockup 08).
