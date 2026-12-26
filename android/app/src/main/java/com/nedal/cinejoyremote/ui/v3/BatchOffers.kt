@@ -44,7 +44,7 @@ fun parseSizeBytes(text: String?): Long? {
 /**
  * Every download option a source returned, in the same shape its pane uses:
  * Cinejoy shares one capture with height variants, Movy nests per-server
- * quality rows, 7Movies/AKWAM/Atlantic each return flat entry lists.
+ * quality rows, 7Movies/AKWAM/Spacedom/Atlantic each return flat entry lists.
  */
 fun batchOffers(source: String, data: JsonObject): List<BatchOffer> {
     if (data.bool("ok") == false) return emptyList()
@@ -134,6 +134,29 @@ fun batchOffers(source: String, data: JsonObject): List<BatchOffer> {
                 height = height,
                 opts = buildMap {
                     put("source", "7movies")
+                    server?.let { put("server", it) }
+                    put("qualityLabel", label)
+                    height?.let { put("quality", it.toString()) }
+                    e.str("id")?.let { put("sourceEntry", it) }
+                },
+            )
+        }
+
+        "spacedom" -> data.arr("entries").mapIndexedNotNull { i, e ->
+            val label = e.str("quality") ?: e.str("kind") ?: return@mapIndexedNotNull null
+            val server = e.str("server")
+            val size = e.str("size")
+            val height = e.int("height") ?: heightOf(label)
+            BatchOffer(
+                id = "spacedom|$i",
+                source = "spacedom",
+                label = label,
+                server = listOfNotNull(server, e.str("audio")).joinToString(" · ").ifBlank { null },
+                sizeLabel = size,
+                sizeBytes = parseSizeBytes(size),
+                height = height,
+                opts = buildMap {
+                    put("source", "spacedom")
                     server?.let { put("server", it) }
                     put("qualityLabel", label)
                     height?.let { put("quality", it.toString()) }

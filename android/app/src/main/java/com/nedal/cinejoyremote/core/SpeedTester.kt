@@ -177,6 +177,11 @@ object SpeedTester {
             host.contains("vidrift") -> "https://embed.vidrift.net/"
             host.contains("bright67") || host.contains("cinejoy") || host.contains("lightspeed") -> "https://cinejoy.pk/"
             host.contains("movy") -> "https://www.movy.sx/"
+            // Spacedom's API and most of its servers expect the site as the
+            // referer; Finch's CDN expects its own partner origin.
+            host.contains("spacedom.fun") || host.contains("hloncm.com") ||
+                host.contains("hsxcon.com") || host.contains("ppzj-youtube.cfd") -> "https://spacedom.live/"
+            host.contains("ngcloud.app") -> "https://vidrock.net/"
             // Atlantic's media sits on the hls.lol network; its player sends
             // atlantic.st as the referer.
             host.contains("hls.lol") -> "https://atlantic.st/"
