@@ -185,6 +185,8 @@ object SpeedTester {
             // Atlantic's media sits on the hls.lol network; its player sends
             // atlantic.st as the referer.
             host.contains("hls.lol") -> "https://atlantic.st/"
+            // Atlantic's Stellar provider signs vixsrc.to playlists.
+            host.contains("vixsrc.to") || host.contains("vix-content.net") -> "https://vixsrc.to/"
             else -> "${parsed.protocol}://$host/"
         }
     }

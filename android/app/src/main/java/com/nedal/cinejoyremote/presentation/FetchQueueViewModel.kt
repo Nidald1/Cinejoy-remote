@@ -409,13 +409,29 @@ class FetchQueueViewModel(
                 ),
             )
         } else {
-            patch(
-                key, source,
-                SourceSlot(
-                    data = r.getOrNull() ?: JsonObject(emptyMap()),
-                    fetchedAt = System.currentTimeMillis(),
-                ),
-            )
+            val obj = r.getOrNull() ?: JsonObject(emptyMap())
+            val ok = (obj["ok"] as? JsonPrimitive)?.booleanOrNull
+            val entries = obj["entries"] as? JsonArray
+            if (ok == false && entries.isNullOrEmpty()) {
+                // The PC answered, but with no links: show its message in red
+                // instead of treating the error object as a result.
+                patch(
+                    key, source,
+                    SourceSlot(
+                        data = null,
+                        error = (obj["error"] as? JsonPrimitive)?.contentOrNull ?: "No streams found",
+                        fetchedAt = System.currentTimeMillis(),
+                    ),
+                )
+            } else {
+                patch(
+                    key, source,
+                    SourceSlot(
+                        data = obj,
+                        fetchedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
         }
     }
 
